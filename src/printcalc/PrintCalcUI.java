@@ -34,6 +34,7 @@ public class PrintCalcUI extends JFrame {
 
     private JLabel lblShort, lblA4, lblLong;
     private DefaultTableModel adminSalesModel;
+    private final java.util.ArrayList<Integer> adminSaleIds = new java.util.ArrayList<>(); // one id per table row
     private JLabel lblAdminTotalSales, lblAdminTotalAmount;
     private DefaultTableModel orderModel;
     private DefaultTableModel cashierSalesModel;
@@ -81,7 +82,8 @@ public class PrintCalcUI extends JFrame {
         card.setOpaque(false);
         card.setBorder(BorderFactory.createEmptyBorder(42, 48, 32, 48));
 
-        JLabel title = label("Welcome back", new Font("Segoe UI", Font.BOLD, 30), TEXT);
+        JLabel title = label("<html>PrintCalc: Automated Billing and<br>Inventory System for Printing Services</html>",
+                new Font("Segoe UI", Font.BOLD, 20), TEXT);
         title.setAlignmentX(Component.CENTER_ALIGNMENT);
         card.add(title);
         card.add(Box.createVerticalStrut(8));
@@ -507,6 +509,33 @@ public class PrintCalcUI extends JFrame {
         JButton bP = makeButton("Add Paper", ACCENT);
         bP.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
         pc.add(bP);
+        pc.add(Box.createVerticalStrut(24));
+        pc.add(label("Or set the exact count", new Font("Segoe UI", Font.PLAIN, 13), DIM));
+        pc.add(Box.createVerticalStrut(5));
+        final JTextField tfSet = makeField();
+        tfSet.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+        pc.add(tfSet);
+        pc.add(Box.createVerticalStrut(10));
+        JButton bSet = makeButton("Set count", DIM);
+        bSet.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+        pc.add(bSet);
+        bSet.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                try {
+                    int n = Integer.parseInt(tfSet.getText().trim());
+                    String t = (String) cbP.getSelectedItem();
+                    backend.setPaperCount(t, n);
+                    refreshInventory();
+                    tfSet.setText("");
+                    ok(t + " paper is now " + n + " sheets.");
+                } catch (NumberFormatException x) {
+                    err("Enter a number!");
+                } catch (IllegalArgumentException x) {
+                    err(x.getMessage());
+                }
+            }
+        });
 
         bP.addActionListener(new ActionListener() {
             @Override
@@ -580,6 +609,25 @@ public class PrintCalcUI extends JFrame {
         bot.setBackground(BG_PAGE);
         lblAdminTotalSales = label("Transactions: 0", new Font("Segoe UI", Font.BOLD, 14), DIM);
         lblAdminTotalAmount = label("Total: Php 0.00", new Font("Segoe UI", Font.BOLD, 16), GREEN);
+        JButton btnDelete = makeButton("Delete selected sale", RED);
+        btnDelete.addActionListener(e -> {
+            int row = table.getSelectedRow();
+            if (row < 0) {
+                err("Select a sale to delete first.");
+                return;
+            }
+            int answer = JOptionPane.showConfirmDialog(this, "Delete this sale? Stock will not change.",
+                    "Delete sale", JOptionPane.YES_NO_OPTION);
+            if (answer != JOptionPane.YES_OPTION) return;
+            try {
+                backend.deleteSale(adminSaleIds.get(row));
+            } catch (IllegalArgumentException | IllegalStateException x) {
+                err(x.getMessage());
+                return;
+            }
+            refreshAdminSales();
+        });
+        bot.add(btnDelete);
         bot.add(lblAdminTotalSales);
         bot.add(lblAdminTotalAmount);
         tab.add(bot, BorderLayout.SOUTH);
@@ -589,6 +637,7 @@ public class PrintCalcUI extends JFrame {
 
     void refreshAdminSales() {
         adminSalesModel.setRowCount(0);
+        adminSaleIds.clear();
         String today = LocalDate.now().toString();
         double gt = 0;
         int cnt = 0;
@@ -596,6 +645,7 @@ public class PrintCalcUI extends JFrame {
             if (s[0].equals(today)) {
                 cnt++;
                 gt += Double.parseDouble(s[5]);
+                adminSaleIds.add(Integer.parseInt(s[6]));
                 adminSalesModel.addRow(new Object[] { cnt, s[1], s[2], s[3], s[4], s[5] });
             }
         }

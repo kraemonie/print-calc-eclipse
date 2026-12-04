@@ -84,20 +84,85 @@ public class PrintCalc {
     private final Connection db;
     private final List<String[]> currentOrder = new ArrayList<>();
 
-    public PrintCalc() { this("printcalc.db"); }
+    public PrintCalc() { this(defaultDatabasePath()); }
+
+    // The database sits in the project folder (the parent of bin), whatever folder the app was started from.
+    private static String defaultDatabasePath() {
+        try {
+            Path bin = Path.of(PrintCalc.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            return bin.getParent().resolve("printcalc.db").toString();
+        } catch (Exception e) {
+            return "printcalc.db";
+        }
+    }
 
     public PrintCalc(String databasePath) {
         try {
             db = DriverManager.getConnection("jdbc:sqlite:" + databasePath);
-            try (Statement s = db.createStatement()) {
-                s.execute("CREATE TABLE IF NOT EXISTS paper (type TEXT PRIMARY KEY, count INTEGER NOT NULL)");
-                s.execute("INSERT OR IGNORE INTO paper VALUES ('Short', 500), ('A4', 500), ('Long', 500)");
-                s.execute("CREATE TABLE IF NOT EXISTS sales (id INTEGER PRIMARY KEY, date TEXT, time TEXT, "
-                        + "service TEXT, paper TEXT, pages TEXT, total TEXT)");
-            }
+            createSchema();
         } catch (SQLException e) {
             throw new IllegalStateException("Could not open database " + databasePath + ": " + e.getMessage(), e);
         }
+    }
+
+    // Normalized (3NF) schema: services and paper sizes are lookup tables; sales refer to them by id.
+    private void createSchema() throws SQLException {
+        try (Statement s = db.createStatement()) {
+            s.execute("PRAGMA foreign_keys = ON");
+            s.execute("CREATE TABLE IF NOT EXISTS paper_size (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL)");
+            s.execute("INSERT OR IGNORE INTO paper_size (id, name) VALUES (1, 'Short'), (2, 'A4'), (3, 'Long')");
+            s.execute("CREATE TABLE IF NOT EXISTS paper_stock (paper_size_id INTEGER PRIMARY KEY "
+                    + "REFERENCES paper_size(id), count INTEGER NOT NULL CHECK (count >= 0))");
+            s.execute("INSERT OR IGNORE INTO paper_stock (paper_size_id, count) VALUES (1, 500), (2, 500), (3, 500)");
+            s.execute("CREATE TABLE IF NOT EXISTS service (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL)");
+            s.execute("INSERT OR IGNORE INTO service (id, name) VALUES (1, 'Print B&W'), (2, 'Print Color'), "
+                    + "(3, 'Xerox B&W'), (4, 'Xerox Color')");
+            s.execute("CREATE TABLE IF NOT EXISTS sale (id INTEGER PRIMARY KEY, sold_on TEXT NOT NULL, "
+                    + "sold_at TEXT NOT NULL, service_id INTEGER NOT NULL REFERENCES service(id), "
+                    + "paper_size_id INTEGER NOT NULL REFERENCES paper_size(id), "
+                    + "pages INTEGER NOT NULL CHECK (pages > 0), total REAL NOT NULL)");
+        }
+        migrateFirstSchema();
+    }
+
+    // One-time upgrade from the first version's flat "paper" and "sales" tables. Runs in one transaction.
+    private void migrateFirstSchema() throws SQLException {
+        if (!tableExists("paper") && !tableExists("sales")) return;
+        db.setAutoCommit(false);
+        try (Statement s = db.createStatement()) {
+            if (tableExists("paper")) {
+                s.execute("INSERT OR REPLACE INTO paper_stock (paper_size_id, count) "
+                        + "SELECT ps.id, p.count FROM paper p JOIN paper_size ps ON ps.name = p.type");
+                s.execute("DROP TABLE paper");
+            }
+            if (tableExists("sales")) {
+                int oldRows = count(s, "SELECT COUNT(*) FROM sales");
+                s.execute("INSERT INTO sale (sold_on, sold_at, service_id, paper_size_id, pages, total) "
+                        + "SELECT o.date, o.time, sv.id, ps.id, CAST(o.pages AS INTEGER), CAST(o.total AS REAL) "
+                        + "FROM sales o JOIN service sv ON sv.name = o.service JOIN paper_size ps ON ps.name = o.paper");
+                if (count(s, "SELECT COUNT(*) FROM sale") != oldRows) {
+                    throw new SQLException("Sales migration would lose rows; upgrade stopped");
+                }
+                s.execute("DROP TABLE sales");
+            }
+            db.commit();
+        } catch (SQLException e) {
+            db.rollback();
+            throw e;
+        } finally {
+            db.setAutoCommit(true);
+        }
+    }
+
+    private boolean tableExists(String name) throws SQLException {
+        try (PreparedStatement p = db.prepareStatement("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")) {
+            p.setString(1, name);
+            try (ResultSet r = p.executeQuery()) { return r.next(); }
+        }
+    }
+
+    private static int count(Statement s, String sql) throws SQLException {
+        try (ResultSet r = s.executeQuery(sql)) { r.next(); return r.getInt(1); }
     }
 
     private static String paperType(String type) {
@@ -105,7 +170,8 @@ public class PrintCalc {
     }
 
     private void changePaper(String type, int change) throws SQLException {
-        try (PreparedStatement u = db.prepareStatement("UPDATE paper SET count = count + ? WHERE type = ?")) {
+        try (PreparedStatement u = db.prepareStatement("UPDATE paper_stock SET count = count + ? "
+                + "WHERE paper_size_id = (SELECT id FROM paper_size WHERE name = ?)")) {
             u.setInt(1, change);
             u.setString(2, paperType(type));
             u.executeUpdate();
@@ -113,14 +179,15 @@ public class PrintCalc {
     }
 
     private void insertSale(String date, String time, String[] item) throws SQLException {
-        try (PreparedStatement p = db.prepareStatement("INSERT INTO sales (date, time, service, paper, pages, total) "
-                + "VALUES (?, ?, ?, ?, ?, ?)")) {
+        try (PreparedStatement p = db.prepareStatement("INSERT INTO sale (sold_on, sold_at, service_id, "
+                + "paper_size_id, pages, total) VALUES (?, ?, (SELECT id FROM service WHERE name = ?), "
+                + "(SELECT id FROM paper_size WHERE name = ?), ?, ?)")) {
             p.setString(1, date);
             p.setString(2, time);
             p.setString(3, item[0]);
             p.setString(4, item[1]);
-            p.setString(5, item[2]);
-            p.setString(6, item[3]);
+            p.setInt(5, Integer.parseInt(item[2]));
+            p.setDouble(6, Double.parseDouble(item[3]));
             p.executeUpdate();
         }
     }
@@ -140,7 +207,8 @@ public class PrintCalc {
     }
 
     public int getPaperCount(String type) {
-        try (PreparedStatement q = db.prepareStatement("SELECT count FROM paper WHERE type = ?")) {
+        try (PreparedStatement q = db.prepareStatement("SELECT ps.count FROM paper_stock ps "
+                + "JOIN paper_size p ON p.id = ps.paper_size_id WHERE p.name = ?")) {
             q.setString(1, paperType(type));
             try (ResultSet r = q.executeQuery()) {
                 r.next();
@@ -187,15 +255,41 @@ public class PrintCalc {
         if (index < 0 || index >= currentOrder.size()) throw new IllegalArgumentException("Select an item to remove!");
         currentOrder.remove(index);
     }
+
+    /** Admin correction: set the exact sheet count for a paper size. */
+    public void setPaperCount(String type, int count) {
+        if (count < 0) throw new IllegalArgumentException("Stock cannot be negative!");
+        try (PreparedStatement u = db.prepareStatement("UPDATE paper_stock SET count = ? "
+                + "WHERE paper_size_id = (SELECT id FROM paper_size WHERE name = ?)")) {
+            u.setInt(1, count);
+            u.setString(2, paperType(type));
+            u.executeUpdate();
+        } catch (SQLException e) {
+            throw dbError(e);
+        }
+    }
+
+    /** Admin correction: remove a sale record. Stock is not changed. */
+    public void deleteSale(int saleId) {
+        try (PreparedStatement d = db.prepareStatement("DELETE FROM sale WHERE id = ?")) {
+            d.setInt(1, saleId);
+            if (d.executeUpdate() == 0) throw new IllegalArgumentException("That sale no longer exists!");
+        } catch (SQLException e) {
+            throw dbError(e);
+        }
+    }
     public boolean isOrderEmpty() { return currentOrder.isEmpty(); }
     public List<String[]> orderItems() { return snapshot(currentOrder); }
     public List<String[]> sales() {
         List<String[]> rows = new ArrayList<>();
         try (Statement s = db.createStatement();
-             ResultSet r = s.executeQuery("SELECT date, time, service, paper, pages, total FROM sales ORDER BY id")) {
+             ResultSet r = s.executeQuery("SELECT x.sold_on, x.sold_at, sv.name, p.name, x.pages, x.total, x.id "
+                     + "FROM sale x JOIN service sv ON sv.id = x.service_id "
+                     + "JOIN paper_size p ON p.id = x.paper_size_id ORDER BY x.id")) {
             while (r.next()) {
-                rows.add(new String[] { r.getString(1), r.getString(2), r.getString(3),
-                        r.getString(4), r.getString(5), r.getString(6) });
+                // Index 6 is the sale id, used by deleteSale; the other columns keep their original order.
+                rows.add(new String[] { r.getString(1), r.getString(2), r.getString(3), r.getString(4),
+                        r.getString(5), String.format("%.2f", r.getDouble(6)), r.getString(7) });
             }
         } catch (SQLException e) {
             throw dbError(e);
@@ -213,6 +307,7 @@ public class PrintCalc {
     public Payment checkout(double cash) {
         if (currentOrder.isEmpty()) throw new IllegalArgumentException("No items in order!");
         double total = orderTotal();
+        if (!Double.isFinite(cash)) throw new IllegalArgumentException("Enter a valid cash amount!");
         if (cash < total) throw new IllegalArgumentException(
                 "Insufficient cash! (Total: Php " + String.format("%.2f", total) + ")");
         for (String[] item : currentOrder) {
