@@ -182,6 +182,11 @@ public class PrintCalc {
     }
 
     public void clearOrder() { currentOrder.clear(); }
+
+    public void removeOrderItem(int index) {
+        if (index < 0 || index >= currentOrder.size()) throw new IllegalArgumentException("Select an item to remove!");
+        currentOrder.remove(index);
+    }
     public boolean isOrderEmpty() { return currentOrder.isEmpty(); }
     public List<String[]> orderItems() { return snapshot(currentOrder); }
     public List<String[]> sales() {

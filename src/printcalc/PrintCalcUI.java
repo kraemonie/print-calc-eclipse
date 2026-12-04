@@ -721,6 +721,21 @@ public class PrintCalcUI extends JFrame {
         orderTable.getColumnModel().getColumn(0).setPreferredWidth(190);
         orderTable.getColumnModel().getColumn(2).setPreferredWidth(50);
         orderCard.add(tableScroll(orderTable), BorderLayout.CENTER);
+        JPanel orderActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 12));
+        orderActions.setOpaque(false);
+        JButton btnRemove = makeButton("Remove selected", DIM);
+        orderActions.add(btnRemove);
+        orderCard.add(orderActions, BorderLayout.SOUTH);
+        btnRemove.addActionListener(e -> {
+            int row = orderTable.getSelectedRow();
+            if (row < 0) {
+                err("Select an item to remove first.");
+                return;
+            }
+            backend.removeOrderItem(row);
+            orderModel.removeRow(row);
+            updateOrderTotal();
+        });
         workspace.add(orderCard, BorderLayout.CENTER);
         body.add(workspace, BorderLayout.CENTER);
 

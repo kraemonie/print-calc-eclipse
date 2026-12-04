@@ -8,7 +8,7 @@ Built in Java with Swing for the screens and SQLite for storage.
 ## What it does
 
 - **Log in** as an admin or a cashier.
-- **Cashier:** choose a service (B&W print, color print, B&W xerox, or color xerox), a paper size, and a page count. Add items to the order, enter the cash received, and complete the payment. Today's sales are listed on the same screen.
+- **Cashier:** choose a service (B&W print, color print, B&W xerox, or color xerox), a paper size, and a page count. Add items to the order, remove a single item with **Remove selected**, or clear the whole order. Enter the cash received, and complete the payment. Today's sales are listed on the same screen.
 - **Admin:** see paper stock for Short, A4, and Long sizes, and restock. Review today's sales with totals, and save a daily CSV report.
 
 Prices per page:
