@@ -230,12 +230,19 @@ public class PrintCalc {
         }
     }
 
+    /** Sheets of one paper size already in the current order. */
+    private int sheetsInOrder(String paperName) {
+        int total = 0;
+        for (String[] item : currentOrder) if (item[1].equals(paperName)) total += Integer.parseInt(item[2]);
+        return total;
+    }
+
     public String[] addOrderItem(int service, int paper, int pages) {
         if (pages <= 0) throw new IllegalArgumentException("Enter a valid number of pages!");
         PrintService selectedService = serviceAt(service);
         String serviceName = selectedService.getName();
         String paperName = new String[] { "Short", "A4", "Long" }[paper];
-        if (!hasPaper(paperName, pages)) throw new IllegalArgumentException(
+        if (!hasPaper(paperName, sheetsInOrder(paperName) + pages)) throw new IllegalArgumentException(
                 "Not enough " + paperName + " paper! (have " + getPaperCount(paperName) + ")");
         String[] item = { serviceName, paperName, String.valueOf(pages),
                 String.format("%.2f", selectedService.costForPages(paper, pages)) };
@@ -311,7 +318,7 @@ public class PrintCalc {
         if (cash < total) throw new IllegalArgumentException(
                 "Insufficient cash! (Total: Php " + String.format("%.2f", total) + ")");
         for (String[] item : currentOrder) {
-            if (!hasPaper(item[1], Integer.parseInt(item[2]))) throw new IllegalArgumentException(
+            if (!hasPaper(item[1], sheetsInOrder(item[1]))) throw new IllegalArgumentException(
                     "Not enough " + item[1] + " paper for \"" + item[0] + "\"!");
         }
         String time = LocalTime.now().format(DateTimeFormatter.ofPattern("hh:mm a"));
