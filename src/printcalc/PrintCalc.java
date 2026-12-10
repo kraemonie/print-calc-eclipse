@@ -353,7 +353,8 @@ public class PrintCalc {
             writer.println("Date,Time,Service,Paper Type,Quantity,Total Price");
             for (String[] sale : sales()) {
                 if (sale[0].equals(today)) {
-                    writer.println(String.join(",", sale));
+                    // Index 6 is the sale id; the report keeps only the 6 header columns.
+                    writer.println(String.join(",", java.util.Arrays.copyOf(sale, 6)));
                     count++;
                     total += Double.parseDouble(sale[5]);
                 }

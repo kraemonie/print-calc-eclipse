@@ -5,6 +5,11 @@ take payment, and print a receipt. Admins track paper stock, restock, review sal
 
 Built in Java with Swing for the screens and SQLite for storage.
 
+## Walkthrough
+
+[Watch the walkthrough video](walkthrough/PrintCalc_walkthrough.mp4) (54 seconds): cashier login, a two-item order
+with payment and receipt, then admin inventory, restock, today's sales, and the CSV export.
+
 ## What it does
 
 - **Log in** as an admin or a cashier.
