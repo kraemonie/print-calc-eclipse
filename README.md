@@ -10,6 +10,13 @@ Built in Java with Swing for the screens and SQLite for storage.
 [Watch the walkthrough video](walkthrough/PrintCalc_walkthrough.mp4) (54 seconds): cashier login, a two-item order
 with payment and receipt, then admin inventory, restock, today's sales, and the CSV export.
 
+## Web version
+
+PrintCalc also runs in the browser, on a computer or a phone: **https://printcalc-theta.vercel.app**
+
+Its code is in [printhub-web](https://github.com/kraemonie/printhub-web). It has the same screens, prices and OOP classes,
+ported to JavaScript, and stores data in the browser instead of SQLite.
+
 ## What it does
 
 - **Log in** as an admin or a cashier.
